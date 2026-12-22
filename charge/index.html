@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>チャージ見積もり</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="チャージ見積">
+<meta name="theme-color" content="#B93A0C">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{color-scheme:light dark;--top:light-dark(#B93A0C,#8A2C0A);--bg:light-dark(#fff,#17120F);--ink:light-dark(#241A15,#F4ECE7);--sub:light-dark(#6E5F57,#B3A39A);--line:light-dark(#E8DED8,#3A2F29);--key:light-dark(#F6EFEA,#2A211C);--hot:light-dark(#B93A0C,#FF9A6B);--soft:light-dark(#FDE6DA,#4A2413)}
+*{box-sizing:border-box;min-width:0;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Hiragino Sans",-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit;touch-action:manipulation}
+button{border:0;background:none;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid #4B8DF8;outline-offset:-3px}
+#app{height:100dvh;max-width:520px;margin:auto;display:flex;flex-direction:column}
+header{background:var(--top);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 12px}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.big small,.bal{font-size:13px}
+.big strong{display:block;font-size:36px;line-height:1.15;white-space:nowrap}
+#note{font-size:13px;min-height:20px;margin-top:2px}
+.bal{display:flex;align-items:center;gap:8px;margin-top:6px}
+.bal input{width:104px;height:44px;border:1px solid #ffffff90;border-radius:8px;background:#0002;text-align:right;padding:0 8px;font-size:16px}
+.bal button{margin-left:auto;background:#fff;color:#A5330A;border-radius:8px;padding:0 14px;font-weight:700}
+.bal button:disabled{opacity:.5}
+main{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 16px}
+.opt{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
+.opt>span:first-child{flex:1;font-weight:700}
+.opt small{display:block;font-weight:400;color:var(--sub);font-size:13px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{min-width:44px;padding:0 8px}
+.seg [aria-pressed=true]{background:var(--hot);color:var(--bg);font-weight:700}
+ul{list-style:none;padding:0}
+li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line)}
+li.ed{background:var(--soft)}
+.price{text-align:left;font-size:18px;font-weight:700;line-height:1.3}
+.price small{display:block;font-size:13px;font-weight:400;color:var(--hot)}
+.ex{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:0 8px;color:var(--sub)}
+.ex[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.q{display:flex;align-items:center}.q button{width:44px;font-size:22px}.q b{min-width:20px;text-align:center}
+.empty{color:var(--sub);padding:20px 0}
+details{padding:10px 0 16px;font-size:14px;color:var(--sub)}summary{min-height:44px;padding-top:10px;cursor:pointer}
+details label{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+details input{width:80px;height:44px;font-size:16px;text-align:right;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--key)}
+details p{margin-top:8px}
+footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
+.in{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#entry{flex:1;text-align:right;font-size:28px;font-weight:700;line-height:44px;white-space:nowrap}
+.in .seg button{font-size:13px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.keys button{background:var(--key);border-radius:8px;font-size:22px;height:46px}
+.keys button:active{opacity:.6}
+.keys .add{grid-row:span 2;height:auto;background:var(--top);color:#fff;font-size:17px;font-weight:700}
+.keys .t{font-size:15px}
+#toast{position:fixed;left:50%;bottom:310px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:2px 6px 2px 14px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px}
+#toast[hidden]{display:none}#toast button{font-weight:700;padding:0 10px;text-decoration:underline}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden">チャージ見積もり</h1>
+  <div class="big" aria-live="polite">
+    <div><small>支払いの目安</small><strong id="total"></strong></div>
+    <div><small>チャージする額</small><strong id="charge"></strong></div>
+  </div>
+  <div id="note"></div>
+  <div class="bal"><label for="balance">今の残高</label><input id="balance" inputmode="numeric" autocomplete="off" placeholder="0"><span>円</span><button id="done">会計した</button></div>
+</header>
+<main>
+  <div class="opt"><span><span id="cl"></span><small>高い品から順に引く</small></span><div class="seg" id="coupons"></div></div>
+  <div class="opt"><span><span id="sl"></span><small id="sh"></small></span><div class="seg" id="sale"><button data-v="0">なし</button><button data-v="1">あり</button></div></div>
+  <ul id="list"></ul>
+  <details><summary>割引率の変更と計算のしかた</summary>
+    <label>1品クーポンの割引（%）<input id="cr" inputmode="numeric" autocomplete="off"></label>
+    <label>全品割引（%）<input id="sr" inputmode="numeric" autocomplete="off"></label>
+    <p>同じ品に2つの割引は重ならないので、1品クーポンを使わない残りの品だけを全品割引にします。</p>
+    <p>チャージは1,000円単位で切り上げます。端数はお店の計算と数円ずれることがあります。</p>
+    <p>割引にならない品は「対象外」を押してください。金額を押すと直せます。</p>
+    <p>入力した内容はこの端末の中だけに保存されます。</p>
+  </details>
+</main>
+<footer>
+  <div class="in"><div class="seg" id="tax"><button data-v="0">税込</button><button data-v="10">税抜10%</button><button data-v="8">税抜8%</button></div><div id="entry"></div></div>
+  <div class="keys" id="keys"></div>
+</footer>
+</div>
+<div id="toast" role="status" hidden><span></span><button>元に戻す</button></div>
+<script src="calc.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='charge-v1',yen=n=>'¥'+n.toLocaleString('ja-JP');
+const init={items:[],balance:0,coupons:1,cr:15,sr:8,tax:0,sale:null};
+let s={...init},entry='',edit=null,undo=null,timer;
+try{s={...init,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
+const day=()=>new Date().toDateString();
+const saleOn=()=>s.sale&&s.sale.day===day()?s.sale.on:isSaleDay(new Date());
+const num=(v,max)=>Math.min(max,+v.normalize('NFKC').replace(/\D/g,'')||0);
+$('coupons').innerHTML=[0,1,2,3,4].map(n=>`<button data-v="${n}">${n||'なし'}</button>`).join('');
+$('keys').innerHTML=['7','8','9','del','4','5','6','clr','1','2','3','add','0','00','000'].map(k=>`<button data-k="${k}" class="${k==='add'?'add':k==='clr'?'t':''}" ${k==='del'?'aria-label="1文字消す"':''}>${{del:'⌫',clr:'クリア',add:'追加'}[k]||k}</button>`).join('');
+const seg=(id,v)=>[...$(id).children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===+v));
+function draw(){
+  const on=saleOn(),r=estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:on?s.sr:0,balance:s.balance});
+  $('total').textContent=yen(r.total);$('charge').textContent=r.charge?yen(r.charge):'不要';
+  $('note').textContent=!s.items.length?'値札の金額を入れて「追加」':`割引前 ${yen(r.gross)}、割引 −${yen(r.off)}、会計後の残高 ${yen(r.left)}`;
+  if(document.activeElement!==$('balance'))$('balance').value=s.balance||'';
+  for(const k of['cr','sr'])if(document.activeElement!==$(k))$(k).value=s[k];
+  $('done').disabled=!s.items.length;
+  $('cl').textContent=`1品${s.cr}%オフ`;$('sl').textContent=`全品${s.sr}%オフ`;
+  $('sh').textContent=isSaleDay(new Date())?'今日は第2・第4火曜日':'第2・第4火曜日は自動で「あり」';
+  seg('coupons',s.coupons);seg('sale',on?1:0);seg('tax',s.tax);
+  $('list').innerHTML=s.items.length?s.items.map((x,i)=>{
+    const d=r.rows[i],t=[];
+    if(x.tax)t.push(`税抜${yen(x.p)}`);
+    if(d.c)t.push(`${s.cr}%オフ${x.q>1?`×${d.c}`:''}`);
+    if(d.s)t.push(`${s.sr}%オフ${x.q>1?`×${d.s}`:''}`);
+    return `<li class="${edit===i?'ed':''}" data-i="${i}"><button class="price" data-a="edit" aria-label="${yen(d.unit)}を直す">${yen(d.unit)}<small>${t.join('、')||'割引なし'}</small></button><button class="ex" data-a="ex" aria-pressed="${!!x.ex}">対象外</button><div class="q"><button data-a="dec" aria-label="${x.q>1?'1個減らす':'削除'}">−</button><b>${x.q}</b><button data-a="inc" aria-label="1個増やす">＋</button></div></li>`}).join(''):'<li class="empty" style="display:block">カゴに入れた品がここに並びます。</li>';
+  $('entry').textContent=yen(+entry||0);
+  document.querySelector('.add').textContent=edit===null?'追加':'直す';
+  try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}
+}
+function toast(msg,prev){undo=prev;$('toast').firstChild.textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,6000)}
+$('toast').lastChild.onclick=()=>{s=JSON.parse(undo);edit=null;entry='';$('toast').hidden=true;draw()};
+$('keys').onclick=e=>{const k=e.target.dataset.k;if(!k)return;
+  if(k==='del')entry=entry.slice(0,-1);
+  else if(k==='clr'){entry='';edit=null}
+  else if(k==='add'){if(!+entry)return;
+    if(edit===null)s.items.unshift({p:+entry,q:1,tax:s.tax,ex:false});else Object.assign(s.items[edit],{p:+entry,tax:s.tax});
+    entry='';edit=null}
+  else if((entry+k).length<=6)entry=(entry+k).replace(/^0+/,'');
+  draw()};
+$('list').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.closest('li').dataset.i,x=s.items[i],a=b.dataset.a;
+  if(a==='edit'){edit=i;entry=String(x.p);s.tax=x.tax}
+  if(a==='ex')x.ex=!x.ex;
+  if(a==='inc')x.q=Math.min(99,x.q+1);
+  if(a==='dec'){if(x.q>1)x.q--;else{const p=JSON.stringify(s);s.items.splice(i,1);edit=null;entry='';toast('削除しました',p)}}
+  draw()};
+$('coupons').onclick=e=>{if(e.target.dataset.v){s.coupons=+e.target.dataset.v;draw()}};
+$('sale').onclick=e=>{if(e.target.dataset.v){s.sale={day:day(),on:e.target.dataset.v==='1'};draw()}};
+$('tax').onclick=e=>{if(e.target.dataset.v){s.tax=+e.target.dataset.v;draw()}};
+$('balance').oninput=e=>{s.balance=num(e.target.value,999999);draw()};
+for(const k of['cr','sr'])$(k).oninput=e=>{s[k]=num(e.target.value,100);draw()};
+for(const k of['balance','cr','sr']){$(k).onblur=()=>{draw();scrollTo(0,0)};$(k).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}}
+$('done').onclick=()=>{const p=JSON.stringify(s),r=estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:saleOn()?s.sr:0,balance:s.balance});
+  s.balance=r.left;s.items=[];edit=null;entry='';toast(`残高を${yen(r.left)}にしました`,p);draw()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)draw()});
+draw();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
