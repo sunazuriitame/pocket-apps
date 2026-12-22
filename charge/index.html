@@ -57,6 +57,15 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
 .keys button:active{opacity:.6}
 .keys .add{grid-row:span 2;height:auto;background:var(--top);color:#fff;font-size:17px;font-weight:700}
 .keys .t{font-size:15px}
+.keys .scan{background:var(--soft);color:var(--hot);font-size:16px;font-weight:700}
+#cam{position:relative;height:190px;flex:none;background:#000;overflow:hidden}
+#cam[hidden]{display:none}
+#cam video{width:100%;height:100%;object-fit:cover;display:block}
+#cam i{position:absolute;inset:26px 40px 62px;border:3px solid #fff;border-radius:10px;opacity:.85}
+#cam.hit i{border-color:#4BE08A;background:#4BE08A40}
+#cam.wait video{opacity:.35}#cam.wait i{display:none}
+#msg{position:absolute;left:0;right:0;bottom:0;min-height:44px;padding:6px 84px 6px 16px;background:#000c;color:#fff;font-size:14px;line-height:1.4;display:flex;align-items:center}
+#stop{position:absolute;right:8px;bottom:0;color:#fff;font-weight:700;padding:0 10px}
 #toast{position:fixed;left:50%;bottom:310px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:2px 6px 2px 14px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px}
 #toast[hidden]{display:none}#toast button{font-weight:700;padding:0 10px;text-decoration:underline}
 </style>
@@ -72,6 +81,7 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
   <div id="note"></div>
   <div class="bal"><label for="balance">今の残高</label><input id="balance" inputmode="numeric" autocomplete="off" placeholder="0"><span>円</span><button id="done">会計した</button></div>
 </header>
+<section id="cam" aria-label="バーコードのスキャン" hidden><video id="video" playsinline muted autoplay></video><i></i><div id="msg" role="status"></div><button id="stop">閉じる</button></section>
 <main>
   <div class="opt"><span><span id="cl"></span><small>高い品から順に引く</small></span><div class="seg" id="coupons"></div></div>
   <div class="opt"><span><span id="sl"></span><small id="sh"></small></span><div class="seg" id="sale"><button data-v="0">なし</button><button data-v="1">あり</button></div></div>
@@ -82,7 +92,9 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
     <p>同じ品に2つの割引は重ならないので、1品クーポンを使わない残りの品だけを全品割引にします。</p>
     <p>チャージは1,000円単位で切り上げます。端数はお店の計算と数円ずれることがあります。</p>
     <p>割引にならない品は「対象外」を押してください。金額を押すと直せます。</p>
-    <p>入力した内容はこの端末の中だけに保存されます。</p>
+    <p>バーコードには値段が入っていません。初めての商品だけ値段を打つと、次からはスキャンだけで追加されます。値段が変わっていたら、金額を押して直すと覚え直します。</p>
+    <p id="bk"></p><button id="forget" style="color:var(--hot);font-weight:700">覚えた値段をすべて消す</button>
+    <p>カメラの映像は保存も送信もしません。入力した内容はこの端末の中だけに保存されます。</p>
   </details>
 </main>
 <footer>
@@ -92,17 +104,23 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
 </div>
 <div id="toast" role="status" hidden><span></span><button>元に戻す</button></div>
 <script src="calc.js"></script>
+<script src="scan.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i),KEY='charge-v1',yen=n=>'¥'+n.toLocaleString('ja-JP');
 const init={items:[],balance:0,coupons:1,cr:15,sr:8,tax:0,sale:null};
-let s={...init},entry='',edit=null,undo=null,timer;
+let s={...init},entry='',edit=null,undo=null,undoBook=null,timer;
 try{s={...init,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
+// book: 商品番号ごとに覚えた値段 {p,tax,ex,d:覚えた日}
+const BOOK='charge-prices';let book={},pending=null,stream=null,seen={code:'',at:0},loop=0;
+try{book=JSON.parse(localStorage.getItem(BOOK)||'{}')}catch(e){}
+const saveBook=()=>{try{localStorage.setItem(BOOK,JSON.stringify(book))}catch(e){}};
+const learn=x=>{if(x.jan){const n=new Date();book[x.jan]={p:x.p,tax:x.tax,ex:x.ex,d:`${n.getMonth()+1}/${n.getDate()}`};delete x.d;saveBook()}};
 const day=()=>new Date().toDateString();
 const saleOn=()=>s.sale&&s.sale.day===day()?s.sale.on:isSaleDay(new Date());
 const num=(v,max)=>Math.min(max,+v.normalize('NFKC').replace(/\D/g,'')||0);
 $('coupons').innerHTML=[0,1,2,3,4].map(n=>`<button data-v="${n}">${n||'なし'}</button>`).join('');
-$('keys').innerHTML=['7','8','9','del','4','5','6','clr','1','2','3','add','0','00','000'].map(k=>`<button data-k="${k}" class="${k==='add'?'add':k==='clr'?'t':''}" ${k==='del'?'aria-label="1文字消す"':''}>${{del:'⌫',clr:'クリア',add:'追加'}[k]||k}</button>`).join('');
+$('keys').innerHTML=['7','8','9','del','4','5','6','clr','1','2','3','add','0','00','scan'].map(k=>`<button data-k="${k}" class="${k==='add'?'add':k==='clr'?'t':k==='scan'?'scan':''}" ${k==='del'?'aria-label="1文字消す"':''}>${{del:'⌫',clr:'クリア',add:'追加',scan:'スキャン'}[k]||k}</button>`).join('');
 const seg=(id,v)=>[...$(id).children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===+v));
 function draw(){
   const on=saleOn(),r=estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:on?s.sr:0,balance:s.balance});
@@ -117,26 +135,30 @@ function draw(){
   $('list').innerHTML=s.items.length?s.items.map((x,i)=>{
     const d=r.rows[i],t=[];
     if(x.tax)t.push(`税抜${yen(x.p)}`);
+    if(x.d)t.push(`${x.d}の値段`);
     if(d.c)t.push(`${s.cr}%オフ${x.q>1?`×${d.c}`:''}`);
     if(d.s)t.push(`${s.sr}%オフ${x.q>1?`×${d.s}`:''}`);
     return `<li class="${edit===i?'ed':''}" data-i="${i}"><button class="price" data-a="edit" aria-label="${yen(d.unit)}を直す">${yen(d.unit)}<small>${t.join('、')||'割引なし'}</small></button><button class="ex" data-a="ex" aria-pressed="${!!x.ex}">対象外</button><div class="q"><button data-a="dec" aria-label="${x.q>1?'1個減らす':'削除'}">−</button><b>${x.q}</b><button data-a="inc" aria-label="1個増やす">＋</button></div></li>`}).join(''):'<li class="empty" style="display:block">カゴに入れた品がここに並びます。</li>';
   $('entry').textContent=yen(+entry||0);
   document.querySelector('.add').textContent=edit===null?'追加':'直す';
+  const n=Object.keys(book).length;$('bk').textContent=`覚えている値段は${n}品です。`;$('forget').hidden=!n;
   try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}
 }
-function toast(msg,prev){undo=prev;$('toast').firstChild.textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,6000)}
-$('toast').lastChild.onclick=()=>{s=JSON.parse(undo);edit=null;entry='';$('toast').hidden=true;draw()};
+function toast(msg,prev){undo=prev;undoBook=null;$('toast').firstChild.textContent=msg;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,6000)}
+$('toast').lastChild.onclick=()=>{s=JSON.parse(undo);if(undoBook){book=undoBook;saveBook()}edit=null;entry='';$('toast').hidden=true;if(stream&&!pending)say('取り消しました。スキャンを続けられます');draw()};
 $('keys').onclick=e=>{const k=e.target.dataset.k;if(!k)return;
+  if(k==='scan'){stream?closeCam():openCam();return}
   if(k==='del')entry=entry.slice(0,-1);
-  else if(k==='clr'){entry='';edit=null}
+  else if(k==='clr'){entry='';edit=null;if(pending)resume('スキャンを続けてください')}
   else if(k==='add'){if(!+entry)return;
-    if(edit===null)s.items.unshift({p:+entry,q:1,tax:s.tax,ex:false});else Object.assign(s.items[edit],{p:+entry,tax:s.tax});
+    if(edit===null){const x={p:+entry,q:1,tax:s.tax,ex:false};if(pending)x.jan=pending;s.items.unshift(x);learn(x);if(pending)resume(`${yen(x.p)}を追加して、値段を覚えました`)}
+    else{const x=Object.assign(s.items[edit],{p:+entry,tax:s.tax});learn(x)}
     entry='';edit=null}
   else if((entry+k).length<=6)entry=(entry+k).replace(/^0+/,'');
   draw()};
 $('list').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.closest('li').dataset.i,x=s.items[i],a=b.dataset.a;
   if(a==='edit'){edit=i;entry=String(x.p);s.tax=x.tax}
-  if(a==='ex')x.ex=!x.ex;
+  if(a==='ex'){x.ex=!x.ex;if(x.jan&&book[x.jan]){book[x.jan].ex=x.ex;saveBook()}}
   if(a==='inc')x.q=Math.min(99,x.q+1);
   if(a==='dec'){if(x.q>1)x.q--;else{const p=JSON.stringify(s);s.items.splice(i,1);edit=null;entry='';toast('削除しました',p)}}
   draw()};
@@ -148,9 +170,62 @@ for(const k of['cr','sr'])$(k).oninput=e=>{s[k]=num(e.target.value,100);draw()};
 for(const k of['balance','cr','sr']){$(k).onblur=()=>{draw();scrollTo(0,0)};$(k).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}}
 $('done').onclick=()=>{const p=JSON.stringify(s),r=estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:saleOn()?s.sr:0,balance:s.balance});
   s.balance=r.left;s.items=[];edit=null;entry='';toast(`残高を${yen(r.left)}にしました`,p);draw()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)draw()});
+$('forget').onclick=()=>{const b=book;book={};saveBook();toast('覚えた値段を消しました',JSON.stringify(s));undoBook=b;draw()};
+// ── スキャン ──
+const say=m=>$('msg').textContent=m;
+function resume(m){pending=null;seen.at=Date.now();$('cam').classList.remove('wait');say(m)}
+function ask(code){pending=code;seen={code,at:Date.now()};$('cam').classList.add('wait');say('初めての商品です。下で値札の金額を打って「追加」を押してください')}
+function onCode(code){
+  const now=Date.now(),same=code===seen.code&&now-seen.at<1500;
+  seen={code,at:now};
+  if(same)return; // 同じ品を写し続けている間は1回だけ数える
+  $('cam').classList.add('hit');setTimeout(()=>$('cam').classList.remove('hit'),350);
+  edit=null;entry='';
+  const prev=JSON.stringify(s),i=s.items.findIndex(x=>x.jan===code),b=book[code];
+  if(i>=0){const x=s.items[i];x.q=Math.min(99,x.q+1);s.items.unshift(s.items.splice(i,1)[0]);say(`${yen(x.p)}の品を${x.q}個にしました`);toast('1点追加しました',prev)}
+  else if(b){s.items.unshift({p:b.p,q:1,tax:b.tax,ex:b.ex,jan:code,d:b.d});say(`${yen(b.p)}を追加しました（${b.d}の値段）`);toast('1点追加しました',prev)}
+  else ask(code);
+  draw();
+}
+async function openCam(code=null){
+  $('cam').hidden=false;say('カメラを準備しています');
+  const me=++loop;
+  try{
+    if(!navigator.mediaDevices)throw Error();
+    const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(me!==loop){st.getTracks().forEach(t=>t.stop());return}
+    stream=st;const tr=st.getVideoTracks()[0],z=tr.getCapabilities?.().zoom;
+    if(z&&z.max>=2)tr.applyConstraints({advanced:[{zoom:Math.max(z.min,2)}]}).catch(()=>{});
+    tr.onended=closeCam;
+    $('video').srcObject=st;await $('video').play();
+  }catch(e){if(me===loop){closeCam();$('cam').hidden=false;say(e.name==='NotAllowedError'?'カメラが許可されていません。開き直して「許可」を選んでください':'カメラを使えませんでした。値段の手入力はできます')}return}
+  if(me!==loop)return;
+  if(code)ask(code);else say('バーコードを枠に合わせてください');
+  const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true}),v=$('video');
+  const tick=()=>{if(me!==loop)return;
+    if(!pending&&v.videoWidth){
+      // 画面に見えている範囲だけを読む
+      const k=Math.max(v.clientWidth/v.videoWidth,v.clientHeight/v.videoHeight),w=v.clientWidth/k,h=v.clientHeight/k;
+      c.width=Math.min(1280,Math.round(w));c.height=Math.round(h*c.width/w);
+      g.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,c.width,c.height);
+      const code=decodeImage(g.getImageData(0,0,c.width,c.height));if(code)onCode(code)}
+    setTimeout(tick,80)};
+  tick();
+}
+function closeCam(){loop++;stream?.getTracks().forEach(t=>t.stop());stream=null;pending=null;seen={code:'',at:0};$('video').srcObject=null;$('cam').hidden=true;$('cam').classList.remove('wait','hit')}
+$('stop').onclick=closeCam;
+// 画面を離れたらカメラを止め、戻ったら続きから始める
+let back=null;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(stream){back={pending};closeCam()}}
+  else{draw();if(back){const b=back;back=null;openCam(b.pending)}}
+});
 draw();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator){
+  // 新しい版が入ったら、入力中でなければ読み直す
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!entry&&!stream)location.reload()},{once:true});
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
 }
 </script>
 </body>
