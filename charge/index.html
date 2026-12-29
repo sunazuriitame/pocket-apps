@@ -66,6 +66,19 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
 #cam.wait video{opacity:.35}#cam.wait i{display:none}
 #msg{position:absolute;left:0;right:0;bottom:0;min-height:44px;padding:6px 84px 6px 16px;background:#000c;color:#fff;font-size:14px;line-height:1.4;display:flex;align-items:center}
 #stop{position:absolute;right:8px;bottom:0;color:#fff;font-weight:700;padding:0 10px}
+#charged{display:block;width:100%;text-align:left;color:#fff;min-height:0;padding:0}
+#charged u{font-size:13px;text-underline-offset:3px}
+dialog{margin:calc(12px + env(safe-area-inset-top)) auto auto;width:min(calc(100% - 24px),440px);border:0;border-radius:14px;padding:16px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#000a}
+dialog h2{font-size:18px;margin-bottom:8px}
+dialog label{display:grid;grid-template-columns:1fr 130px auto;align-items:center;gap:8px;padding:6px 0;font-weight:700}
+dialog label small{display:block;font-size:13px;font-weight:400;color:var(--sub);line-height:1.4}
+dialog input{height:46px;width:100%;font-size:18px;font-weight:700;text-align:right;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--key)}
+#dn{font-size:14px;color:var(--hot);min-height:21px;margin:4px 0 8px}
+.act{display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.act button{border-radius:8px;background:var(--key);font-weight:700}
+.act #ok{background:var(--top);color:#fff}
+[hidden]{display:none!important}
 #toast{position:fixed;left:50%;bottom:310px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:2px 6px 2px 14px;display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px}
 #toast[hidden]{display:none}#toast button{font-weight:700;padding:0 10px;text-decoration:underline}
 </style>
@@ -76,7 +89,7 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
   <h1 style="position:absolute;width:1px;height:1px;overflow:hidden">チャージ見積もり</h1>
   <div class="big" aria-live="polite">
     <div><small>支払いの目安</small><strong id="total"></strong></div>
-    <div><small>チャージする額</small><strong id="charge"></strong></div>
+    <button id="charged"><small>チャージする額</small><strong id="charge"></strong><u>チャージした額を入力</u></button>
   </div>
   <div id="note"></div>
   <div class="bal"><label for="balance">今の残高</label><input id="balance" inputmode="numeric" autocomplete="off" placeholder="0"><span>円</span><button id="done">会計した</button></div>
@@ -91,6 +104,7 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
     <label>全品割引（%）<input id="sr" inputmode="numeric" autocomplete="off"></label>
     <p>同じ品に2つの割引は重ならないので、1品クーポンを使わない残りの品だけを全品割引にします。</p>
     <p>チャージは1,000円単位で切り上げます。端数はお店の計算と数円ずれることがあります。</p>
+    <p>実際の金額とずれたときは、「会計した」を押すと、チャージした額、支払った額、残高を直せます。</p>
     <p>割引にならない品は「対象外」を押してください。金額を押すと直せます。</p>
     <p>バーコードには値段が入っていません。初めての商品だけ値段を打つと、次からはスキャンだけで追加されます。値段が変わっていたら、金額を押して直すと覚え直します。</p>
     <p id="bk"></p><button id="forget" style="color:var(--hot);font-weight:700">覚えた値段をすべて消す</button>
@@ -102,6 +116,14 @@ footer{border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-are
   <div class="keys" id="keys"></div>
 </footer>
 </div>
+<dialog id="dlg" aria-labelledby="dt"><form id="df" method="dialog">
+  <h2 id="dt"></h2>
+  <label><span>チャージした額<small id="dh">入力済みの分は入れない</small></span><input id="dc" inputmode="numeric" autocomplete="off"><span>円</span></label>
+  <label id="lp"><span>支払った額<small>レシートの金額</small></span><input id="dp" inputmode="numeric" autocomplete="off"><span>円</span></label>
+  <label><span id="lb"></span><input id="db" inputmode="numeric" autocomplete="off"><span>円</span></label>
+  <p id="dn" role="status"></p>
+  <div class="act"><button type="button" id="no">やめる</button><button id="ok">この金額で保存</button></div>
+</form></dialog>
 <div id="toast" role="status" hidden><span></span><button>元に戻す</button></div>
 <script src="calc.js"></script>
 <script src="scan.js"></script>
@@ -168,8 +190,34 @@ $('tax').onclick=e=>{if(e.target.dataset.v){s.tax=+e.target.dataset.v;draw()}};
 $('balance').oninput=e=>{s.balance=num(e.target.value,999999);draw()};
 for(const k of['cr','sr'])$(k).oninput=e=>{s[k]=num(e.target.value,100);draw()};
 for(const k of['balance','cr','sr']){$(k).onblur=()=>{draw();scrollTo(0,0)};$(k).onkeydown=e=>{if(e.key==='Enter')e.target.blur()}}
-$('done').onclick=()=>{const p=JSON.stringify(s),r=estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:saleOn()?s.sr:0,balance:s.balance});
-  s.balance=r.left;s.items=[];edit=null;entry='';toast(`残高を${yen(r.left)}にしました`,p);draw()};
+// ── 実際の金額の入力 ── pay: 会計後か、チャージだけか
+let pay=false;
+const now=()=>estimate(s.items,{coupons:s.coupons,cr:s.cr,sr:saleOn()?s.sr:0,balance:s.balance});
+const val=i=>num($(i).value,999999);
+function calcBal(){
+  const left=s.balance+val('dc')-(pay?val('dp'):0);
+  $('db').value=Math.max(0,left);
+  $('dn').textContent=left<0?`残高が${yen(-left)}足りない計算です。金額を確かめてください`:'';
+}
+function openDlg(p){
+  if(stream)closeCam();
+  pay=p;const r=now();
+  $('dt').textContent=p?'会計の結果':'チャージした額';
+  $('lp').hidden=$('dh').hidden=!p;$('dc').value=r.charge;$('dp').value=r.total;
+  $('lb').innerHTML=`${p?'会計後の残高':'チャージ後の残高'}<small>お店のアプリと違えば直す</small>`;
+  calcBal();$('dlg').showModal();
+}
+$('charged').onclick=()=>openDlg(false);
+$('done').onclick=()=>openDlg(true);
+$('dc').oninput=$('dp').oninput=calcBal;
+$('db').oninput=()=>$('dn').textContent='';
+for(const k of['dc','dp','db'])$(k).onfocus=e=>e.target.select();
+$('no').onclick=()=>$('dlg').close();
+$('df').onsubmit=e=>{e.preventDefault();
+  const p=JSON.stringify(s);
+  s.balance=val('db');
+  if(pay){s.items=[];edit=null;entry=''}
+  $('dlg').close();toast(`残高を${yen(s.balance)}にしました`,p);draw()};
 $('forget').onclick=()=>{const b=book;book={};saveBook();toast('覚えた値段を消しました',JSON.stringify(s));undoBook=b;draw()};
 // ── スキャン ──
 const say=m=>$('msg').textContent=m;
@@ -223,7 +271,7 @@ document.addEventListener('visibilitychange',()=>{
 draw();
 if('serviceWorker'in navigator){
   // 新しい版が入ったら、入力中でなければ読み直す
-  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!entry&&!stream)location.reload()},{once:true});
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!entry&&!stream&&!$('dlg').open)location.reload()},{once:true});
   navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 }
